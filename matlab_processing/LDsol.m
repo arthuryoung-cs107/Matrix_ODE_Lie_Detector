@@ -119,9 +119,11 @@ classdef LDsol
                     'W',reshape([s_(end,:)./s_;ones(size(V_,2)-dim_mat,nApges)],1,[],nApges).*V_ ... % nullspace (kernal) K approx. basis
                 );
             end
-            normalize_Renc = @(r_) r_./sqrt(sum(r_.*r_,2)); % unit length Rmat rows
+            % normalize_Renc = @(r_) r_./sqrt(sum(r_.*r_,2)); % unit length Rmat rows
+            normalize_Renc = @(r_) r_; % unnormalized
             normalize_DprN = @(d_) d_./sqrt( sum(d_.*d_,2) ); % unit length DprN cols (rows after transposition)
             normalize_Genc = @(g_) g_./sqrt(sum(g_.*g_,2)); % unit length Gmat rows
+            % normalize_Genc = @(g_) g_; % unnormalized
             normalize_Benc = @(b_) b_./sqrt(sum(b_.*b_,2)); % unit length Bmat rows
             normalize_Henc = @(h_) h_./sqrt(sum(h_.*h_,2)); % unit length Hmat rows
             normalize_Tenc = @(t_) t_./sqrt(sum(t_.*t_,2)); % unit length Tmat rows
@@ -591,9 +593,29 @@ fprintf('(LDsol::model_solspace) encoded G, %dx%dx%d, in %.2f seconds.\n', ...
 
             Bsvd_tN_N1 = Asvd_package(normalize_Benc([ Bmat_t0_N1 ; Bmat_tdxu_N1 ]));
 
+
+            % Jtns_ = cat(1, ...
+            %     [zeros(ndep_N1-ndep,nvar) eye(ndep_N1-ndep) -eye(ndep_N1-ndep) zeros(ndep_N1-ndep,ndep)].*ones(1,1,nobs), ...
+            %     cat(2,reshape(J_tau_u_RN1((end-ndep+1):end,1:nvar_N1,1,:),ndep,nvar_N1,nobs) , [zeros(ndep,ndep_N1-ndep) -eye(ndep)].*ones(1,1,nobs) ) ...
+            % );
+            % keyboard
             % JF_pge_svd = A_page_svd_package(cat(1, ...
-            %     permute(reshape(DprN_T_ttns,ntheta_GN1,ndep*(kor-1),nobs),[2 1 3]) ...
+            %     [zeros(ndep_N1-ndep,nvar) eye(ndep_N1-ndep) -eye(ndep_N1-ndep) zeros(ndep_N1-ndep,ndep)].*ones(1,1,nobs), ...
+            %     cat(2,reshape(J_tau_u_RN1((end-ndep+1):end,1:nvar_N1,1,:),ndep,nvar_N1,nobs) , [zeros(ndep,ndep_N1-ndep) -eye(ndep)].*ones(1,1,nobs) ) ...
             % ));
+            JF_pge_svd = A_page_svd_package(cat(1, ...
+                [zeros(ndep_N1-ndep,nvar) eye(ndep_N1-ndep) -eye(ndep_N1-ndep) zeros(ndep_N1-ndep,ndep)].*ones(1,1,nobs), ...
+                cat(2, ...
+                    reshape(J_tau_u_RN1((end-ndep+1):end,1:nvar,1,:),ndep,nvar,nobs) , ...
+                    0.5*reshape(J_tau_u_RN1((end-ndep+1):end,(nvar+1):nvar_N1,1,:),ndep,ndep_N1-ndep,nobs) , ...
+                    0.5*reshape(J_tau_u_RN1((end-ndep+1):end,(nvar+1):nvar_N1,1,:),ndep,ndep_N1-ndep,nobs) , ...
+                    -eye(ndep).*ones(1,1,nobs) ...
+            )));
+            JJF_tns = JF_pge_svd.D;
+            % JJF_tns = JF_pge_svd.V;
+            for iobs = 1:nobs, JJF_tns(:,(JF_pge_svd.r(iobs)+1):end,iobs) = 0; end
+            % JJF_tns = JJF_tns ./ reshape( sqrt(sum( JJF_tns.s.^2,1 )), [1 1 nobs] );
+            JJF_svd = Asvd_package( reshape(JJF_tns,ndim_N1,[])' );
 
             Gn_pge_svd = A_page_svd_package(cat(1, ...
                 reshape([d2xl_N1_mat , zeros(nobs,ntheta_GN1-Plen_GN1)]',1,ntheta_GN1,nobs), ...
@@ -611,9 +633,8 @@ fprintf('(LDsol::model_solspace) encoded G, %dx%dx%d, in %.2f seconds.\n', ...
             for iobs = 1:nobs, GGc_tns(:,(Gc_pge_svd.r(iobs)+1):end,iobs) = 0; end
             GGc_tns = GGc_tns ./ reshape( sqrt(sum( Gc_pge_svd.s.^2,1 )), [1 1 nobs] );
             GGc_svd = Asvd_package( reshape(GGc_tns,ntheta_GN1,[])' );
-
             % compute_LamN1Th_S()
-
+            % JF_N1
 
             %% assemble net G matrix, obeying prolongation, as well as optional tvf commutativity constraints
             tic0 = tic;
@@ -1012,7 +1033,8 @@ fprintf('(LDsol::model_solspace) Decomposed %d G+DprN matrices in %.2f seconds: 
 
                         % dimYi = nvar_N1;
                         % dimYi = nvar_N1+1;
-                        dimYi = ndim_N1;
+                        % dimYi = ndim_N1;
+                        dimYi = ndim_N1-(ivec-1);
                         % dimYi = ndep_N1+ivec;
                         % dimYi = nvar_N1+ivec;
 
@@ -1110,7 +1132,7 @@ fprintf('(LDsol::model_solspace) Decomposed %d G+DprN matrices in %.2f seconds: 
                     JXi_coord_out.Jxi_sO = Jlf_sO*JXi_coord_out.theta_xi_sO; % gradients of smooth canonical coordinate functions at origin
                 end
 
-                Asvd_package(vtns2mat(Proj_JFN1_S(Proj_tN1_S(comp_W_image(Thmat_)))));
+                % Asvd_package(vtns2mat(Proj_JFN1_S(Proj_tN1_S(comp_W_image(Thmat_)))));
 
                 % Bt_svd = Asvd_package(normalize_Benc([ ...
                 %     Bmat_t0_N1 ;
@@ -1524,9 +1546,11 @@ fprintf( '(%s err) [min,med,avg,max]=[%.1e,%.1e,%.1e,%.1e]. Success: [med,max] =
             mod_out.Nnet_sO_basis = Nnet_sO_basis;
             mod_out.Ncom_sO_basis = Ncom_sO_basis;
 
+            mod_out.JF_pge_svd = JF_pge_svd;
+            mod_out.JJF_svd = JJF_svd;
+
             mod_out.Gn_pge_svd = Gn_pge_svd; % will contain the latter svds
             mod_out.Gc_pge_svd = Gc_pge_svd;
-
             mod_out.GGc_svd = GGc_svd;
 
             mod_out.flow_pckg = flow_pckg;
