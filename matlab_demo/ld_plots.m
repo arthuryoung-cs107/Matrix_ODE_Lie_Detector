@@ -377,6 +377,512 @@ classdef ld_plots
                 axis(axs_mat(2,3),'off');
             end
         end
+
+        %% ---------------------------------------------------------------
+        %   additional views (data, spectra, canonical coordinates)
+        %  ---------------------------------------------------------------
+        function plt = plot_jet_views(p_,mod_,d_,tru_)
+            %{
+                (1) 3D projection of the observed jet space with tvf model tangents
+                (2) surrogate right hand side over the two most sensitive base coordinates
+                (3) error of the surrogate against the generating equation (if tru_.f given)
+                tru_ (optional) : struct with fields f (handle, as dat_true.f) and name
+            %}
+            has_tru = (nargin==4) && ~isempty(tru_) && isfield(tru_,'f');
+            [ndep,kor] = deal(mod_.ndep,mod_.kor);
+            ndep_N1 = ndep*kor;
+            nvar_N1 = 1+ndep_N1;
+            Smat = mod_.Smat;
+            nobs = size(Smat,2);
+            ncrv = size(mod_.ipts_crv,2);
+            q = 1; % dependent variable shown
+            iuk = @(k_,q_) 1 + k_*ndep + q_; % row of u_q^(k) in Smat
+            dNp1_mod = reshape(mod_.tau_uN_RN1_net((end-ndep+1):end,2,:),ndep,nobs);
+            ii_O = mod_.ipts_crv(1,mod_.icrv_sO):mod_.ipts_crv(2,mod_.icrv_sO);
+
+            plt = p_.init_tiles_safe(1,3);
+            hold(plt.axs,'on');
+            box(plt.axs,'on');
+            set(plt.axs,'TickLabelInterpreter','Latex','FontSize',16);
+            plt.show_toolbar
+            axs = plt.axs;
+
+            %% (1) 3D jet space projection with tvf tangents
+            if (kor==1)
+                ijet = [1, iuk(0,q), iuk(1,q)];
+                dabc = [ ones(1,nobs) ; Smat(iuk(1,q),:) ; dNp1_mod(q,:) ];
+                lbls = { 'x', ld_plots.dkxui_str(0,q), ld_plots.dkxui_str(1,q) };
+            else
+                ijet = [iuk(kor-2,q), iuk(kor-1,q), iuk(kor,q)];
+                dabc = [ Smat(iuk(kor-1,q),:) ; Smat(iuk(kor,q),:) ; dNp1_mod(q,:) ];
+                lbls = { ld_plots.dkxui_str(kor-2,q), ld_plots.dkxui_str(kor-1,q), ld_plots.dkxui_str(kor,q) };
+            end
+            axi = axs(1);
+            for icrv = 1:ncrv
+                ii = mod_.ipts_crv(1,icrv):mod_.ipts_crv(2,icrv);
+                h_S = plot3(axi, Smat(ijet(1),ii), Smat(ijet(2),ii), Smat(ijet(3),ii), ...
+                    'LineStyle', '-', 'LineWidth', 0.5, 'Color', d_.Color, ...
+                    'Marker', 'o', 'MarkerSize', ceil(0.6*d_.MarkerSize), ...
+                    'MarkerFaceColor', d_.Color, 'MarkerEdgeColor', [0 0 0], ...
+                    'HandleVisibility', 'off');
+            end
+            h_S.HandleVisibility = 'on'; h_S.DisplayName = '$ S $ (observed curves)';
+            plot3(axi, Smat(ijet(1),ii_O), Smat(ijet(2),ii_O), Smat(ijet(3),ii_O), ...
+                'LineStyle', '-', 'LineWidth', 1, 'Color', [1 1 1], ...
+                'Marker', 'o', 'MarkerSize', ceil(0.6*d_.MarkerSize), ...
+                'MarkerFaceColor', [1 1 1], 'MarkerEdgeColor', [0 0 0], ...
+                'DisplayName', '$ C_{\textrm{origin}} $');
+            plot3(axi, mod_.sNp1_O(ijet(1)), mod_.sNp1_O(ijet(2)), mod_.sNp1_O(ijet(3)), ...
+                'LineStyle', 'none', 'Marker', 'o', 'MarkerSize', ceil(2*d_.MarkerSize), ...
+                'MarkerFaceColor', [1 1 1], 'MarkerEdgeColor', [0 0 0], 'DisplayName', '$ s_O $');
+            rng_abc = max(Smat(ijet,:),[],2) - min(Smat(ijet,:),[],2);
+            rng_abc(rng_abc==0) = 1;
+            iq = 1:max(1,floor(nobs/150)):nobs;
+            vq = dabc(:,iq)./rng_abc;
+            vq = 0.06*vq./sqrt(sum(vq.^2,1));
+            quiver3(axi, Smat(ijet(1),iq), Smat(ijet(2),iq), Smat(ijet(3),iq), ...
+                vq(1,:)*rng_abc(1), vq(2,:)*rng_abc(2), vq(3,:)*rng_abc(3), 0, ...
+                'Color', ld_plots.orange3, 'LineWidth', 1.0, 'MaxHeadSize', 0.4, ...
+                'DisplayName', '$ \tau $ (LDTVF model)');
+            xlabel(axi, ['$$ ' lbls{1} ' $$'], 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, ['$$ ' lbls{2} ' $$'], 'Interpreter','Latex','FontSize',16);
+            zlabel(axi, ['$$ ' lbls{3} ' $$'], 'Interpreter','Latex','FontSize',16);
+            title(axi, 'jet space and trivial vector field', 'Interpreter','Latex','FontSize',14);
+            view(axi, ld_plots.view_mat(6,:));
+            grid(axi,'on');
+            legend(axi, 'Interpreter','Latex','Location','NorthOutside','NumColumns',2,'FontSize',12);
+
+            %% (2) surrogate right hand side over the two most sensitive base coordinates
+            SN1 = Smat(1:nvar_N1,:);
+            JFq = reshape(mod_.JF_N1(q,1:nvar_N1,:),nvar_N1,nobs);
+            rngN1 = max(SN1,[],2)-min(SN1,[],2);
+            rngN1(rngN1==0) = 1;
+            sens = median(abs(JFq),2).*rngN1;
+            [~,isrt] = sort(sens,'descend');
+            jab = sort(isrt(1:2))';
+            ng = 61;
+            gvec = @(j_) linspace(min(SN1(j_,:))-0.05*rngN1(j_), max(SN1(j_,:))+0.05*rngN1(j_), ng);
+            [GA,GB] = meshgrid(gvec(jab(1)), gvec(jab(2)));
+            Sg = zeros(nvar_N1,ng*ng);
+            Sg(jab(1),:) = GA(:)';
+            Sg(jab(2),:) = GB(:)';
+            % held base coordinates follow the observations : natural neighbour interpolation over the
+            % (range normalised) chosen pair, nearest observation outside their convex hull
+            znrm = @(v_,j_) (v_ - min(SN1(j_,:)))/rngN1(j_);
+            [zab,iu] = unique([znrm(SN1(jab(1),:),jab(1)) ; znrm(SN1(jab(2),:),jab(2))]','rows');
+            zg = [znrm(GA(:),jab(1)) , znrm(GB(:),jab(2))];
+            ihold = setdiff(1:nvar_N1,jab);
+            for j = ihold
+                Fint = scatteredInterpolant(zab(:,1), zab(:,2), SN1(j,iu)', 'natural', 'nearest');
+                Sg(j,:) = Fint(zg(:,1),zg(:,2))';
+            end
+            P = mod_.fspace_RN1.Plen;
+            Lg = zeros(P,ng*ng);
+            for ig = 1:(ng*ng)
+                lg = adlam(mod_.fspace_RN1, Sg(:,ig));
+                Lg(:,ig) = lg.lrow_vals(:);
+            end
+            thg = LDmodel.comp_LDTVF(mod_.RGsvd_N1_net.W, Lg);
+            iblk = (ndep_N1-ndep+q)*P + (1:P); % parameters of the u^(N-1)_q component, whose tvf image is u^(N)_q
+            Fhat = reshape(sum(Lg.*thg(iblk,:),1),ng,ng);
+            fscl = max(abs(Smat(iuk(kor,q),:)));
+            if (has_tru)
+                ftru = tru_.f([ Sg ; zeros(ndep,ng*ng) ]);
+                Egrd = reshape(log10(max(abs(Fhat(:)'-ftru(q,:))/fscl, eps)),ng,ng);
+                cb_lbl = '$ \log_{10} | \hat f - f | / \max_S | u^{(N)} | $';
+            else
+                Egrd = Fhat;
+                cb_lbl = '$ \hat f $';
+            end
+            lab_ab = { ld_plots.jet_coord_str(jab(1),ndep), ld_plots.jet_coord_str(jab(2),ndep) };
+            axi = axs(2);
+            fobs = Smat(iuk(kor,q),:);
+            zlim_f = [min(fobs) max(fobs)] + [-0.5 0.5]*max(max(fobs)-min(fobs),eps);
+            Fhat_plt = Fhat;
+            Fhat_plt((Fhat<zlim_f(1)) | (Fhat>zlim_f(2))) = NaN; % clip the far extrapolation
+            surf(axi, GA, GB, Fhat_plt, Egrd, 'EdgeColor', 'none', 'FaceAlpha', 0.85, ...
+                'DisplayName', '$ \hat f $ over the chosen pair');
+            plot3(axi, SN1(jab(1),:), SN1(jab(2),:), Smat(iuk(kor,q),:), ...
+                'LineStyle','none','Marker','o','MarkerSize',ceil(0.5*d_.MarkerSize), ...
+                'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','observations');
+            plot3(axi, mod_.s_O(jab(1)), mod_.s_O(jab(2)), mod_.s_O(iuk(kor,q)), ...
+                'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+            colormap(axi, turbo);
+            if (has_tru), clim(axi, [-16 0]); end % common error scale across test cases
+            cb = colorbar(axi);
+            cb.Label.String = cb_lbl; cb.Label.Interpreter = 'latex'; cb.TickLabelInterpreter = 'latex'; cb.Label.FontSize = 14;
+            xlabel(axi, ['$$ ' lab_ab{1} ' $$'], 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, ['$$ ' lab_ab{2} ' $$'], 'Interpreter','Latex','FontSize',16);
+            zlabel(axi, ['$$ ' ld_plots.dkxui_str(kor,q) ' = \hat f_{' num2str(q) '} $$'], 'Interpreter','Latex','FontSize',16);
+            title(axi, 'recovered right hand side (surrogate equation)', 'Interpreter','Latex','FontSize',14);
+            zlim(axi, zlim_f);
+            view(axi, [-35 25]);
+            grid(axi,'on');
+            legend(axi, 'Interpreter','Latex','Location','NorthOutside','NumColumns',3,'FontSize',12);
+
+            %% (3) error map
+            axi = axs(3);
+            surf(axi, GA, GB, Egrd, 'EdgeColor', 'none', 'HandleVisibility','off');
+            ztop = max(Egrd(:))+1;
+            plot3(axi, SN1(jab(1),:), SN1(jab(2),:), ztop*ones(1,nobs), ...
+                'LineStyle','none','Marker','o','MarkerSize',ceil(0.5*d_.MarkerSize), ...
+                'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','observations');
+            plot3(axi, mod_.s_O(jab(1)), mod_.s_O(jab(2)), ztop, ...
+                'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+            view(axi, 2);
+            colormap(axi, turbo);
+            if (has_tru), clim(axi, [-16 0]); end
+            cb = colorbar(axi);
+            cb.Label.String = cb_lbl; cb.Label.Interpreter = 'latex'; cb.TickLabelInterpreter = 'latex'; cb.Label.FontSize = 14;
+            axis(axi,'tight');
+            xlabel(axi, ['$$ ' lab_ab{1} ' $$'], 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, ['$$ ' lab_ab{2} ' $$'], 'Interpreter','Latex','FontSize',16);
+            title(axi, 'surrogate error, top view', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','NorthOutside','NumColumns',2,'FontSize',12);
+
+            %% caption
+            nm = ld_plots.case_name(tru_);
+            cap = { ...
+                ['\textbf{Jet space views.}~' nm ' ($N = ' num2str(kor) '$, $Q = ' num2str(ndep) '$), $M = ' num2str(nobs) '$ observations on ' num2str(ncrv) ...
+                 ' curves; the jet space $J^N$ has coordinates $s = (x, u, u^{(1)}, \ldots, u^{(N)})$ and the solution manifold is $S = \{ s : u^{(N)} = f(x, u, \ldots, u^{(N-1)}) \}$.'], ...
+                ['\textbf{Left:}~projection of the observations onto $(' lbls{1} ', ' lbls{2} ', ' lbls{3} ')$ (green: observed curves, white: origin curve and $s_O$). ' ...
+                 'Orange arrows: the trivial vector field $\tau = \partial_x + \sum_{k<N} u^{(k+1)} \partial_{u^{(k)}} + \hat f \, \partial_{u^{(N)}}$ recovered at each observation,'], ...
+                ['drawn at fixed length in axis-normalised units. Its last component $\hat u^{(N+1)}$ is never observed: it is the prolongation of the local parameters ' ...
+                 '$\theta^*(s) = W (\lambda(s) W^x)^T / \| \lambda(s) W^x \|^2$, $W = V \bar\Sigma^{-1}$ (LDTVF formula).'], ...
+                ['\textbf{Middle:}~the recovered right hand side $\hat f(s) = \lambda(s) \, \theta^*_{u^{(N-1)}}(s)$ (the $u^{(N-1)}$ block of $\theta^*$, since $v_x = \lambda \theta^*_x = 1$), evaluated off the data on a grid over the two base coordinates ' ...
+                 'with the largest sensitivity $\mathrm{med}_S | \partial f / \partial s_j | \cdot \mathrm{range}(s_j)$,'], ...
+                ['here $(' lab_ab{1} ', ' lab_ab{2} ')$. Every other base coordinate is interpolated from the observations (natural neighbour, nearest observation outside their hull), ' ...
+                 'so the surface passes through the data; values far outside the observed range of $u^{(N)}$ are clipped.'], ...
+                ['\textbf{Right:}~the same error map from above, $\log_{10} | \hat f - f | / \max_S | u^{(N)} |$ against the generating equation. The ratio and tangency conditions are imposed only at the observations, ' ...
+                 'and $\theta^*(s)$ is a pointwise weighted average of near-null right singular vectors,'], ...
+                ['so the surrogate is accurate on and near the observed curves and is an unconstrained extrapolation away from them; when $f$ lies in the span of the library ' ...
+                 '(e.g. a linear or low-degree polynomial equation) it is exact to rounding everywhere. The colour scale is common to all test cases.'] ...
+            };
+            ld_plots.add_caption(plt,cap,0.21);
+        end
+        function plt = plot_svd_views(p_,mod_,d_,tru_)
+            %{
+                (1) numerical kernel dimension vs threshold for the stacked condition matrices
+                (2) NSPI diagonal and LDTVF weights over the right singular vectors
+                (3) location of the recovered tvf parameters in each right singular basis
+            %}
+            [ndep,kor] = deal(mod_.ndep,mod_.kor);
+            nobs = size(mod_.Smat,2);
+            fp = mod_.flow_pckg;
+            plt = p_.init_tiles_safe(1,3);
+            hold(plt.axs,'on');
+            box(plt.axs,'on');
+            set(plt.axs,'TickLabelInterpreter','Latex','FontSize',16);
+            plt.show_toolbar
+            axs = plt.axs;
+
+            svds_i = { ...
+                mod_.Rsvd_N1_net, '$R_{\mathrm{net}} = [R ; D_{\textrm{pr}}]$', 'd'; ...
+                mod_.RGsvd_N1_net, '$[R_{\mathrm{net}} ; G]$', 'h'; ...
+                mod_.Gsvd_N1_net_full, '$G_{\mathrm{net}} = [G ; D_{\textrm{pr}}]$', '>'; ...
+                mod_.Bsvd_tN_N1, '$B_{\tau}$', '*'; ...
+                fp.Gc_svd, '$G_{\mathrm{com}} = [G_{\mathrm{net}} ; B_\tau ; d^2_x \lambda]$', 'v'; ...
+                fp.Gn2_svd, '$[G_{\mathrm{net}} ; d^2_x \lambda]$', 'o'; ...
+            };
+            nsvd = size(svds_i,1);
+            cmat = hsv(nsvd);
+
+            %% (1) kernel dimension vs threshold
+            axi = axs(1);
+            epsg = logspace(-18,0,400);
+            for i = 1:nsvd
+                s_i = svds_i{i,1}.s/svds_i{i,1}.s(1);
+                kap_i = sum(s_i(:) <= epsg, 1);
+                stairs(axi, epsg, kap_i, 'Color', cmat(i,:), 'LineWidth', 1.5, 'DisplayName', svds_i{i,2});
+            end
+            tol_R = max(mod_.Rsvd_N1_net.mrow,mod_.Rsvd_N1_net.ncol)*eps(1);
+            xline(axi, tol_R, '--', 'Color', [1 1 1], 'LineWidth', 1, 'DisplayName', '$\max(m,n)\,\epsilon$');
+            yline(axi, 1+ndep*kor, ':', 'Color', [1 1 1], 'LineWidth', 1.5, 'DisplayName', '$\dim S = 1+QN$');
+            set(axi, 'XScale','log', 'YScale','log');
+            ylim(axi, [0.8 max(cellfun(@(s_) s_.dim, svds_i(:,1)))]);
+            xlabel(axi, '$ \varepsilon $', 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, '$ \kappa(\varepsilon) = \# \{ i : \sigma_i / \sigma_1 \le \varepsilon \} $', 'Interpreter','Latex','FontSize',16);
+            title(axi, 'numerical kernel dimension vs threshold', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','NorthWest','NumColumns',1,'FontSize',12);
+
+            %% (2) NSPI diagonal and LDTVF weights
+            axi = axs(2);
+            RG = mod_.RGsvd_N1_net;
+            C = RG.ncol;
+            jj = 1:numel(RG.s);
+            nspi = RG.s(end)./RG.s(:);
+            P = mod_.fspace_RN1.Plen;
+            Wx = RG.W(1:P,:);
+            gam_O = reshape(mod_.lamRN1_sO.lrow_vals(1:P),1,[]) * Wx; % 1 x C
+            w_O = gam_O.^2/sum(gam_O.^2);
+            Wx_R = mod_.Rsvd_N1_net.W(1:P,:);
+            gam_S = mod_.lvs_RN1' * Wx_R; % nobs x C
+            w_S = gam_S.^2 ./ sum(gam_S.^2,2);
+            w_S_med = median(w_S,1);
+            neff_O = 1/sum(w_O.^2);
+            neff_S = median(1./sum(w_S.^2,2));
+            ktail = @(n_) (n_:-1:1); % position counted from the tail of the spectrum, k = C - j + 1
+            plot(axi, ktail(numel(jj)), nspi, ':', 'Color', ld_plots.grey2, 'LineWidth', 1.5, ...
+                'DisplayName', '$ \sigma_C / \sigma_j $ of $[R_{\mathrm{net}} ; G]$ (NSPI)');
+            plot(axi, ktail(numel(w_O)), w_O, 'LineStyle','none', 'Marker','o', 'MarkerSize', ceil(0.6*d_.MarkerSize), ...
+                'Color', ld_plots.orange3, 'MarkerFaceColor', ld_plots.orange3, 'MarkerEdgeColor', [0 0 0], ...
+                'DisplayName', ['$ w_j(s_O) $, $[R_{\mathrm{net}} ; G]$, $N_{\mathrm{eff}} = ' num2str(neff_O,'%.1f') '$']);
+            plot(axi, ktail(numel(w_S_med)), w_S_med, 'LineStyle','none', 'Marker','s', 'MarkerSize', ceil(0.5*d_.MarkerSize), ...
+                'Color', ld_plots.blue1, 'MarkerFaceColor', ld_plots.blue1, 'MarkerEdgeColor', [0 0 0], ...
+                'DisplayName', ['$ \mathrm{med}_S \, w_j(s) $, $R_{\mathrm{net}}$, $N_{\mathrm{eff}} = ' num2str(neff_S,'%.1f') '$']);
+            set(axi, 'XScale','log', 'YScale','log');
+            ylim(axi, [1e-20 2]);
+            xlabel(axi, '$ k = C - j + 1 $ (position from the tail)', 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, '$ w_j = \gamma_j^2 / \Gamma, \quad \gamma_j = \lambda(s) W^x_j $', 'Interpreter','Latex','FontSize',16);
+            title(axi, 'LDTVF: which candidates make the trivial vector field', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','SouthWest','NumColumns',1,'FontSize',12);
+
+            %% (3) tvf parameters in each right singular basis
+            axi = axs(3);
+            th_O = mod_.vth_sO(:)/norm(mod_.vth_sO);
+            th_S = mod_.vth_RN1_net ./ sqrt(sum(mod_.vth_RN1_net.^2,1));
+            for i = 1:nsvd
+                V_i = svds_i{i,1}.V;
+                if (size(V_i,2) ~= C), continue; end
+                E_O = flipud(cumsum(flipud((V_i'*th_O).^2)));
+                E_S = median(flipud(cumsum(flipud((V_i'*th_S).^2),1)),2);
+                kk = (C:-1:1)'; % number of trailing singular vectors
+                plot(axi, kk, E_O, '-', 'Color', cmat(i,:), 'LineWidth', 1.5, 'DisplayName', [svds_i{i,2} ', $\theta^*(s_O)$']);
+                plot(axi, kk, E_S, ':', 'Color', cmat(i,:), 'LineWidth', 1.5, 'HandleVisibility','off');
+                kap_i = svds_i{i,1}.dim - svds_i{i,1}.r;
+                if (kap_i>0)
+                    plot(axi, kap_i, E_O(C-kap_i+1), 'LineStyle','none','Marker',svds_i{i,3},'MarkerSize',10, ...
+                        'Color',cmat(i,:),'MarkerFaceColor',cmat(i,:),'HandleVisibility','off');
+                end
+            end
+            set(axi, 'XScale','log', 'YScale','linear');
+            ylim(axi, [0 1.05]);
+            xlabel(axi, '$ k $ (trailing right singular vectors)', 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, '$ E(k) = \sum_{i > C-k} ( V_i^T \theta^* )^2 / \| \theta^* \|^2 $', 'Interpreter','Latex','FontSize',16);
+            title(axi, 'where the recovered trivial vector field lives in each spectrum', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','SouthEast','NumColumns',1,'FontSize',12);
+
+            %% caption
+            nm = ld_plots.case_name(tru_);
+            cap = { ...
+                ['\textbf{Singular value views.}~' nm ' ($N = ' num2str(kor) '$, $Q = ' num2str(ndep) '$, $C = ' num2str(C) '$ parameters). ' ...
+                 'Each matrix stacks one linear condition on $\theta \in \mathbf{R}^C$ per observation, with $v^{(N)}(s) = \Lambda(s) \theta$: ' ...
+                 'ratio conditions $R$ ($v_{u^{(k)}} = u^{(k+1)} v_x$),'], ...
+                ['prolongation consistency $D_{\textrm{pr}}$ of the recast variables, the infinitesimal criterion $G = J_{\hat F} \Lambda$, ' ...
+                 'commutation with the trivial vector field $B_\tau$ ($[\tau, v] = 0$), and $d^2_x \lambda$ (acting on $v_x$ only).'], ...
+                ['\textbf{Left:}~kernel dimension $\kappa(\varepsilon)$ as the threshold $\varepsilon$ on $\sigma_i / \sigma_1$ varies. A jump at the rounding level marks an exact kernel, a plateau a robust kernel dimension, ' ...
+                 'and a gradual rise a numerical kernel whose size depends on the threshold.'], ...
+                ['The dashed line is the default rank tolerance $\max(m,n)\,\epsilon$; the dotted line is $\dim S = 1 + QN$, the number of independent commuting vector fields a frame on $S$ needs ' ...
+                 '(compare the plateaus of $B_\tau$ and $G_{\mathrm{com}}$).'], ...
+                ['\textbf{Middle:}~the LDTVF parameter at a point is the weighted average $\theta^*(s) = \sum_j \gamma_j W_j / \Gamma$ of the NSPI-scaled right singular vectors ' ...
+                 '$W_j = (\sigma_C/\sigma_j) V_j$, with $\gamma_j = \lambda(s) W^x_j$ (the $x$-speed of candidate $j$) and $\Gamma = \sum_j \gamma_j^2$, so that $\lambda(s) \theta^*_x(s) = 1$.'], ...
+                ['Shown against the position $k = C - j + 1$ from the tail of the spectrum: the NSPI diagonal (grey) and the weights $w_j = \gamma_j^2/\Gamma$ (summing to one) at $s_O$ and their median over the observations; ' ...
+                 '$N_{\mathrm{eff}} = 1/\sum_j w_j^2$ counts the candidates that are effectively averaged.'], ...
+                ['\textbf{Right:}~fraction of $\| \theta^* \|^2$ carried by the $k$ trailing right singular vectors of each matrix (solid: $\theta^*(s_O)$, dotted: median over observations; marker: kernel dimension at the default tolerance). ' ...
+                 'On the data, $R$ forces $v = \varphi \tau$ with $\varphi = \lambda \theta_x$,'], ...
+                ['and $G$ then holds automatically because $\tau$ is tangent to $S$: curves for $R_{\mathrm{net}}$, $[R_{\mathrm{net}} ; G]$ and $G_{\mathrm{net}}$ reach one inside their kernels. ' ...
+                 'Since $[\tau, \varphi \tau] = \tau(\varphi) \, \tau$, $B_\tau \theta = 0$ also needs $\varphi$ to be constant along trajectories,'], ...
+                ['which $\theta^*(s_O)$ does not satisfy ($\varphi = 1$ only at $s_O$), and the $d^2_x \lambda$ rows ask $\tau(\tau(\varphi)) = 0$: ' ...
+                 'curves involving $B_\tau$ or $d^2_x \lambda$ rise only at large $k$.'] ...
+            };
+            ld_plots.add_caption(plt,cap,0.26);
+        end
+        function plt = plot_canonical_views(p_,mod_,d_,tru_)
+            %{
+                (1) tvf canonical coordinates (xi = x, eta_i) along each observed curve
+                (2) leaf space: observations in (eta_1, eta_2[, eta_3])
+                (3) first order chart at the origin with the image of the tvf
+            %}
+            [ndep,kor] = deal(mod_.ndep,mod_.kor);
+            nvar_N1 = 1+ndep*kor;
+            nobs = size(mod_.Smat,2);
+            ncrv = size(mod_.ipts_crv,2);
+            fp = mod_.flow_pckg;
+            cmat = hsv(ncrv);
+            plt = p_.init_tiles_safe(1,3);
+            hold(plt.axs,'on');
+            box(plt.axs,'on');
+            set(plt.axs,'TickLabelInterpreter','Latex','FontSize',16);
+            plt.show_toolbar
+            axs = plt.axs;
+            ms = ceil(0.6*d_.MarkerSize);
+
+            Eta_S = mod_.Jl_N1_svd.Eta_tvf_S; % nobs x (nvar_N1-1)
+            neta = size(Eta_S,2);
+            Eta_O = mod_.Jl_N1_svd.Eta_tvf_sO;
+            xvec = mod_.Smat(1,:);
+
+            %% (1) (xi, eta_1) along curves (left axis), (xi, eta_2) (right axis)
+            axi = axs(1);
+            yyaxis(axi,'left'); hold(axi,'on');
+            for icrv = 1:ncrv
+                ii = mod_.ipts_crv(1,icrv):mod_.ipts_crv(2,icrv);
+                plot(axi, xvec(ii), Eta_S(ii,1), '-', 'Color', cmat(icrv,:), 'LineWidth', 1, ...
+                    'Marker', 'o', 'MarkerSize', ms, 'MarkerFaceColor', cmat(icrv,:), 'MarkerEdgeColor', [0 0 0], ...
+                    'HandleVisibility', 'off');
+            end
+            plot(axi, mod_.s_O(1), Eta_O(1), 'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+            plot(axi, nan, nan, '-o', 'Color', [1 1 1], 'MarkerFaceColor', [1 1 1], 'MarkerEdgeColor', [0 0 0], ...
+                'DisplayName', '$ \eta_1 $ (left axis, one colour per curve)');
+            ylabel(axi, '$ \eta_1 $', 'Interpreter','Latex','FontSize',16);
+            if (neta>1)
+                yyaxis(axi,'right'); hold(axi,'on');
+                for icrv = 1:ncrv
+                    ii = mod_.ipts_crv(1,icrv):mod_.ipts_crv(2,icrv);
+                    plot(axi, xvec(ii), Eta_S(ii,2), '--', 'Color', cmat(icrv,:), 'LineWidth', 1, ...
+                        'Marker', 's', 'MarkerSize', ms, 'MarkerFaceColor', 'none', 'MarkerEdgeColor', cmat(icrv,:), ...
+                        'HandleVisibility', 'off');
+                end
+                plot(axi, nan, nan, '--s', 'Color', [1 1 1], 'DisplayName', '$ \eta_2 $ (right axis)');
+                ylabel(axi, '$ \eta_2 $', 'Interpreter','Latex','FontSize',16);
+            end
+            set(axi.YAxis, 'Color', [0.85 0.85 0.85], 'TickLabelInterpreter', 'latex', 'FontSize', 16);
+            yyaxis(axi,'left');
+            xlabel(axi, '$ \xi = x $', 'Interpreter','Latex','FontSize',16);
+            title(axi, 'trivial vector field canonical coordinates $(\xi, \eta)$', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','NorthOutside','NumColumns',3,'FontSize',12);
+
+            %% (2) leaf space
+            axi = axs(2);
+            ms = ceil(1.4*d_.MarkerSize);
+            for icrv = 1:ncrv
+                ii = mod_.ipts_crv(1,icrv):mod_.ipts_crv(2,icrv);
+                if (neta>=3)
+                    plot3(axi, Eta_S(ii,1), Eta_S(ii,2), Eta_S(ii,3), 'LineStyle','none', 'Marker','o', 'MarkerSize', ms, ...
+                        'MarkerFaceColor', cmat(icrv,:), 'MarkerEdgeColor', [0 0 0], 'HandleVisibility','off');
+                elseif (neta==2)
+                    plot(axi, Eta_S(ii,1), Eta_S(ii,2), 'LineStyle','none', 'Marker','o', 'MarkerSize', ms, ...
+                        'MarkerFaceColor', cmat(icrv,:), 'MarkerEdgeColor', [0 0 0], 'HandleVisibility','off');
+                else
+                    plot(axi, Eta_S(ii,1), icrv*ones(size(ii)), 'LineStyle','none', 'Marker','o', 'MarkerSize', ms, ...
+                        'MarkerFaceColor', cmat(icrv,:), 'MarkerEdgeColor', [0 0 0], 'HandleVisibility','off');
+                end
+            end
+            if (neta>=3)
+                plot3(axi, Eta_O(1), Eta_O(2), Eta_O(3), 'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                    'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+                zlabel(axi, '$ \eta_3 $', 'Interpreter','Latex','FontSize',16);
+                view(axi, ld_plots.view_mat(1,:));
+                grid(axi,'on');
+            elseif (neta==2)
+                plot(axi, Eta_O(1), Eta_O(2), 'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                    'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+            end
+            xlabel(axi, '$ \eta_1 $', 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, '$ \eta_2 $', 'Interpreter','Latex','FontSize',16);
+            title(axi, 'leaf space: one point per trajectory', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','NorthOutside','FontSize',12);
+
+            %% (3) first order chart at the origin
+            axi = axs(3);
+            ms = ceil(0.6*d_.MarkerSize);
+            Zeta_S = fp.theta_f_chart_sO' * (mod_.lvs_N1 - reshape(mod_.lamN1_sO.lrow_vals,[],1)); % nvar_N1 x nobs
+            nz = min(3,nvar_N1);
+            for icrv = 1:ncrv
+                ii = mod_.ipts_crv(1,icrv):mod_.ipts_crv(2,icrv);
+                if (nz==3)
+                    plot3(axi, Zeta_S(1,ii), Zeta_S(2,ii), Zeta_S(3,ii), '-', 'Color', cmat(icrv,:), 'LineWidth', 0.5, ...
+                        'Marker','o','MarkerSize',ms,'MarkerFaceColor',cmat(icrv,:),'MarkerEdgeColor',[0 0 0],'HandleVisibility','off');
+                else
+                    plot(axi, Zeta_S(1,ii), Zeta_S(2,ii), '-', 'Color', cmat(icrv,:), 'LineWidth', 0.5, ...
+                        'Marker','o','MarkerSize',ms,'MarkerFaceColor',cmat(icrv,:),'MarkerEdgeColor',[0 0 0],'HandleVisibility','off');
+                end
+            end
+            tz = fp.Jf_chart_sO' * fp.tN1_O(1:nvar_N1); % image of the tvf at s_O in the chart
+            zrng = max(Zeta_S(1:nz,:),[],2) - min(Zeta_S(1:nz,:),[],2);
+            zrng(zrng==0) = 1;
+            tzn = tz(1:nz)./zrng;
+            tzn = 0.35*tzn/norm(tzn).*zrng;
+            if (nz==3)
+                plot3(axi, 0, 0, 0, 'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                    'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+                quiver3(axi, 0, 0, 0, tzn(1), tzn(2), tzn(3), 0, 'Color', ld_plots.orange3, 'LineWidth', 3, 'MaxHeadSize', 0.6, ...
+                    'DisplayName', '$ (\nabla \zeta)^T \tau |_{s_O} $');
+                zlabel(axi, '$ \zeta_3 $', 'Interpreter','Latex','FontSize',16);
+                view(axi, ld_plots.view_mat(1,:));
+                grid(axi,'on');
+            else
+                plot(axi, 0, 0, 'LineStyle','none','Marker','o','MarkerSize',ceil(2*d_.MarkerSize), ...
+                    'MarkerFaceColor',[1 1 1],'MarkerEdgeColor',[0 0 0],'DisplayName','$ s_O $');
+                quiver(axi, 0, 0, tzn(1), tzn(2), 0, 'Color', ld_plots.orange3, 'LineWidth', 3, 'MaxHeadSize', 0.6, ...
+                    'DisplayName', '$ (\nabla \zeta)^T \tau |_{s_O} $');
+            end
+            xlabel(axi, '$ \zeta_1 $', 'Interpreter','Latex','FontSize',16);
+            ylabel(axi, '$ \zeta_2 $', 'Interpreter','Latex','FontSize',16);
+            title(axi, 'first order chart at the origin', 'Interpreter','Latex','FontSize',14);
+            legend(axi, 'Interpreter','Latex','Location','NorthOutside','NumColumns',2,'FontSize',12);
+
+            %% variation statistics for the caption
+            dEta = zeros(size(Eta_S));
+            for icrv = 1:ncrv
+                ii = mod_.ipts_crv(1,icrv):mod_.ipts_crv(2,icrv);
+                dEta(ii,:) = Eta_S(ii,:) - median(Eta_S(ii,:),1);
+            end
+            r_within = max(abs(dEta),[],1) ./ max(max(Eta_S,[],1)-min(Eta_S,[],1), realmin);
+            nm = ld_plots.case_name(tru_);
+            cap = { ...
+                ['\textbf{Canonical coordinate views.}~' nm ' ($N = ' num2str(kor) '$, $Q = ' num2str(ndep) '$). The solution manifold $S$ has dimension $1+QN = ' num2str(nvar_N1) ...
+                 '$ and is foliated by trajectories, the integral curves of the trivial vector field $\tau$.'], ...
+                ['\textbf{Left:}~canonical coordinates of $\tau$: $\xi = x$ (so $\tau(\xi) = 1$) and $\eta_i(s) = \lambda_f(s) \Theta^i_\eta$ with $\tau(\eta_i) = d_x \eta_i = 0$, $i = 1, \ldots, QN$. ' ...
+                 'Here $\Theta_\eta = Y W_H V_g$: $Y$ spans the non-constant library functions,'], ...
+                ['$W_H$ holds the NSPI-scaled right singular vectors of $H_\tau Y$ with $H_\tau = [\, \tau \cdot \nabla \lambda_f \,]_S$ (one row per observation), and $V_g$ keeps the $QN$ combinations whose gradients at $s_O$ are largest and mutually orthogonal.'], ...
+                ['Exact invariants are flat lines, one level per curve (colour; solid $\eta_1$ on the left axis, dashed $\eta_2$ on the right). ' ...
+                 'Largest variation along a curve relative to the spread across curves, per $\eta_i$: ' ld_plots.num_list(r_within) '.'], ...
+                ['\textbf{Middle:}~the leaf space, observations in $(\eta_1, \eta_2' ld_plots.ternary(neta>=3,', \eta_3','') ')$. The space of trajectories has dimension $QN = ' num2str(nvar_N1-1) ...
+                 '$ (initial conditions), so each trajectory should collapse to a single point; ' ...
+                 'spread within a colour measures the failure of $\tau(\eta) = 0$ (e.g. when the library cannot represent the invariants).'], ...
+                ['\textbf{Right:}~the first order chart $\zeta(s) = \Theta_{\mathrm{chart}}^T ( \lambda_f(s) - \lambda_f(s_O) )$, whose gradients at $s_O$ are orthogonal ' ...
+                 '($\Theta_{\mathrm{chart}} = D_{J\lambda} V_E$ from the SVD of $E = J_{\lambda_f}(s_O) D_{J\lambda}$), with the image of $\tau$ at $s_O$ (orange arrow).'], ...
+                ['This chart is the scaffold for the commuting frame $v_1, \ldots, v_{1+QN}$ and the canonical coordinates $\xi_i$ with $v_i(\xi_j) = \delta_{ij}$ built next; ' ...
+                 ld_plots.ternary(nvar_N1>3, ['the first three of its ' num2str(nvar_N1) ' coordinates are shown.'], ['all ' num2str(nvar_N1) ' of its coordinates are shown.'])] ...
+            };
+            ld_plots.add_caption(plt,cap,0.21);
+        end
+        function add_caption(plt_,lines_,frac_)
+            % caption in the south of the figure; tiles are moved above it
+            % one textbox per line : the latex interpreter rejects long strings as a whole
+            if (nargin<3), frac_ = 0.2; end
+            if (ischar(lines_)), lines_ = {lines_}; end
+            plt_.tile.Units = 'normalized';
+            plt_.tile.OuterPosition = [0 frac_ 1 1-frac_];
+            nl = numel(lines_);
+            dh = (frac_-0.01)/nl;
+            for il = 1:nl
+                annotation(plt_.fig, 'textbox', [0.01, frac_-0.005-il*dh, 0.98, dh], ...
+                    'String', lines_{il}, ...
+                    'Interpreter', 'latex', ...
+                    'FontSize', 15, ...
+                    'Color', [0.92 0.92 0.92], ...
+                    'EdgeColor', 'none', ...
+                    'FitBoxToText', 'off', ...
+                    'Margin', 1, ...
+                    'VerticalAlignment', 'middle', ...
+                    'HorizontalAlignment', 'left');
+            end
+        end
+        function str_out = case_name(tru_)
+            if ((nargin==1) && ~isempty(tru_) && isfield(tru_,'name'))
+                str_out = strrep(tru_.name,'_',' ');
+            else
+                str_out = 'Observed system';
+            end
+        end
+        function str_out = num_list(v_)
+            c = cell(1,numel(v_));
+            for i = 1:numel(v_)
+                if (v_(i)==0), c{i} = '$0$'; continue; end
+                ex = floor(log10(abs(v_(i))));
+                mn = v_(i)/10^ex;
+                c{i} = ['$' num2str(mn,'%.1f') ' \times 10^{' num2str(ex) '}$'];
+            end
+            str_out = strjoin(c, ', ');
+        end
+        function out = ternary(c_,a_,b_)
+            if (c_), out = a_; else, out = b_; end
+        end
         function plot_labelled_svds(axi_,svds_i_,leg_loc_,nrm_flg_)
             % svds_i_ : n x 3 cell, { Asvd_package struct , label (open latex) , marker }; empty structs skipped
             if (nargin<4), nrm_flg_ = false; end

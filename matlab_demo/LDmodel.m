@@ -810,6 +810,8 @@ classdef LDmodel
             mod_out.fmap = fmap_N1;
             mod_out.fspace_N1 = fspace_N1;
             mod_out.fspace_RN1 = fspace_RN1;
+            mod_out.lvs_N1 = lvs_N1; % N1 function library over S, Plen_N1 x nobs
+            mod_out.lvs_RN1 = lvs_RN1; % vector field library over S, Plen_RN1 x nobs
 
             mod_out.Jl_N1_svd = Jl_N1_svd;
             mod_out.d2xl_N1_svd = d2xl_N1_svd;
