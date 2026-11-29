@@ -117,6 +117,7 @@ fmap = fmap0;
     ----------------------------
 %}
 opts = LDmodel.default_opts(dat);
+opts.bor_total_max = NaN; % e.g. 4 : vector field library = every monomial of net order <= 4 (takes precedence)
 % opts.wR = 'obs'; % e.g. weight R by observation instead of leaving rows raw
 tic0 = tic;
 mod = LDmodel.model_solspace(Sobs,dat,fmap,opts);

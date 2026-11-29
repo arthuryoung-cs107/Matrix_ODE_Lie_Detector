@@ -28,12 +28,16 @@ classdef LDmodel
           version is numerically rank deficient for N=2 at typical sample spacing).
         - compute_local_canonical_coordinates warns when the Jacobian of the chart is
           numerically rank deficient (previously silent truncation).
+        - opts.bor_total_max (default NaN) : when set, the vector field library fspace_RN1
+          is every monomial of net order <= bor_total_max in the N1 base coordinates
+          (LDmodel.build_fspace_RN1), in place of the derivative order pare.
 %}
     methods (Static)
 
         function opts_out = default_opts(dat_)
             opts_out = struct( ...
                 'bor_max', 6, ...           % maximum polynomial order per coordinate
+                'bor_total_max', NaN, ...   % if not NaN : vector field library = all monomials of net order <= value
                 'wR', 'none', ...           % weighting of R (ratio condition) rows : 'none' | 'row' | 'obs'
                 'wDprN', 'none', ...        % weighting of DprN rows stacked under R
                 'wG', 'row', ...            % weighting of [G ; DprN] rows
@@ -44,6 +48,9 @@ classdef LDmodel
             );
             if ((nargin==1) && isfield(dat_,'bor_max'))
                 opts_out.bor_max = dat_.bor_max;
+            end
+            if ((nargin==1) && isfield(dat_,'bor_total_max'))
+                opts_out.bor_total_max = dat_.bor_total_max;
             end
         end
 
@@ -147,33 +154,16 @@ classdef LDmodel
             fspace_N1.ntheta = (1+ndep_N1)*Plen_N1;
             fspace_N1 = adlam.init_fspace_family(fspace_N1);
 
-            % vector field library : same coordinates, pared until G is overdetermined
-            fspace_RN1 = fspace_N1;
-            if (kor>1)
-                ord_i = max( sum(Pmat_N1((nvar+1):end,:),1) );
-                mrow_RN1_net = nobs*(ndep*( 2*kor - 1 )); % = nobs*( ndep*kor + ndep*(kor-1) )
-                mrow_GN1_net_full = nobs*ndep*kor;
-                while ( (mrow_GN1_net_full <= fspace_RN1.ntheta)&&(ord_i>1) ) % R and G same Lambda space
-                    Pmat_i = fspace_RN1.Pmat;
-                    ord_i = ord_i - 1;
-                    fspace_RN1.Pmat = Pmat_i( :, sum(Pmat_i((nvar+1):end,:),1) <= ord_i );
-                    fspace_RN1.Plen = size(fspace_RN1.Pmat,2);
-                    fspace_RN1.ntheta = nvar_N1*(fspace_RN1.Plen);
-                end
-                if (mrow_RN1_net <= fspace_RN1.ntheta)
-                    vprint('(LDmodel::model_solspace) warning: R_net underdetermined (mrow=%d, ntheta=%d), get more points \n', ...
-                        mrow_RN1_net, fspace_RN1.ntheta );
-                end
-            else
-                ord_i = max(sum(Pmat_N1(2:end,:),1));
-                mrow_RN1_net = nobs*ndep;
-                while ( (mrow_RN1_net <= fspace_RN1.ntheta)&&(ord_i>1) )
-                    Pmat_i = fspace_RN1.Pmat;
-                    ord_i = ord_i - 1;
-                    fspace_RN1.Pmat = Pmat_i( :, sum(Pmat_i(2:end,:),1) <= ord_i );
-                    fspace_RN1.Plen = size(fspace_RN1.Pmat,2);
-                    fspace_RN1.ntheta = nvar_N1*(fspace_RN1.Plen);
-                end
+            % vector field library : derivative order pare of the N1 library until G is overdetermined,
+            % or every monomial of net order <= opts.bor_total_max (takes precedence when not NaN)
+            [fspace_RN1,fspace_RN1_info] = LDmodel.build_fspace_RN1(fspace_N1,nobs,ndep,kor,opts);
+            if (~fspace_RN1_info.R_net_overdetermined)
+                vprint('(LDmodel::model_solspace) warning: R_net underdetermined (mrow=%d, ntheta=%d), get more points \n', ...
+                    fspace_RN1_info.mrow_R_net, fspace_RN1.ntheta );
+            end
+            if ((kor>1) && (~fspace_RN1_info.G_net_overdetermined))
+                vprint('(LDmodel::model_solspace) warning: G_net underdetermined (mrow=%d, ntheta=%d), get more points \n', ...
+                    fspace_RN1_info.mrow_G_net, fspace_RN1.ntheta );
             end
             Plen_RN1 = fspace_RN1.Plen;
             ntheta_RN1 = fspace_RN1.ntheta;
@@ -227,8 +217,8 @@ classdef LDmodel
                 end
             end
             toc1 = toc(tic0);
-            vprint('(LDmodel::model_solspace) prolonged %d observations over Q=%d, N=%d (B=%d) jet space, O=%d (C_N1=%d, C_RN1=%d), encoded %dx%d R in %.3f seconds \n', ...
-                nobs, ndep, kor, ndim, fspace_N1.bor, fspace_N1.ntheta, ntheta_RN1, ndep_N1*nobs, ntheta_RN1, toc1);
+            vprint('(LDmodel::model_solspace) prolonged %d observations over Q=%d, N=%d (B=%d) jet space, O=%d (C_N1=%d, C_RN1=%d, RN1 %s), encoded %dx%d R in %.3f seconds \n', ...
+                nobs, ndep, kor, ndim, fspace_N1.bor, fspace_N1.ntheta, ntheta_RN1, fspace_RN1_info.rule, ndep_N1*nobs, ntheta_RN1, toc1);
 
             stack_tns = @(T_) reshape(permute(T_,[2 1 3]), size(T_,2), [])'; % rows x cols x obs -> (rows*obs) x cols, obs major
             Rmat_N1 = stack_tns(Rtns_N1);
@@ -810,6 +800,7 @@ classdef LDmodel
             mod_out.fmap = fmap_N1;
             mod_out.fspace_N1 = fspace_N1;
             mod_out.fspace_RN1 = fspace_RN1;
+            mod_out.fspace_RN1_info = fspace_RN1_info; % library rule, row counts, determinacy of R_net and G_net
             mod_out.lvs_N1 = lvs_N1; % N1 function library over S, Plen_N1 x nobs
             mod_out.lvs_RN1 = lvs_RN1; % vector field library over S, Plen_RN1 x nobs
 
@@ -879,6 +870,83 @@ classdef LDmodel
         %% -------------------------------------------------------------------
         %   linear algebra utilities
         %  -------------------------------------------------------------------
+        function [fspace_out,info_out] = build_fspace_RN1(fspace_N1_,nobs_,ndep_,kor_,opts_)
+            %{
+                vector field coefficient library over the N1 base space (x, U), U = (u, ..., u^(N-1)).
+                    default : start from the N1 library and pare the net order of the derivative
+                        coordinates (u', ..., u^(N-1); u when N = 1) until G_net (N > 1) or
+                        R (N = 1) is overdetermined (LDsol.model_solspace behaviour).
+                    opts_.bor_total_max not NaN : takes precedence. The library is every monomial
+                        in the N1 base coordinates of net (total) order <= bor_total_max, built
+                        directly rather than pared from the tensor product set.
+                info_out : rule used, row counts and determinacy of R_net and G_net
+            %}
+            nvar = ndep_ + 1;
+            nvar_N1 = 1 + ndep_*kor_;
+            mrow_R_net = nobs_*ndep_*(2*kor_-1); % R : ndep*kor rows, DprN : ndep*(kor-1) rows per observation
+            mrow_G_net = nobs_*ndep_*kor_; % G : ndep rows, DprN : ndep*(kor-1) rows per observation
+            bor_tot = NaN;
+            if (isfield(opts_,'bor_total_max') && ~isempty(opts_.bor_total_max)), bor_tot = opts_.bor_total_max; end
+
+            fspace_out = fspace_N1_;
+            if (~isnan(bor_tot))
+                if ((bor_tot < 1) || (bor_tot ~= round(bor_tot)))
+                    error('LDmodel:build_fspace_RN1','bor_total_max must be NaN or a positive integer (got %g)',bor_tot);
+                end
+                Pmat = LDmodel.total_order_Pmat(bor_tot,nvar_N1);
+                fspace_out.bor = bor_tot; % largest single exponent, sets the univariate polynomial tables
+                rule = sprintf('total order <= %d', bor_tot);
+            else
+                Pmat = fspace_N1_.Pmat;
+                if (kor_>1)
+                    jder = (nvar+1):nvar_N1; % u', ..., u^(N-1)
+                    mrow_target = mrow_G_net; % R and G share the Lambda space
+                else
+                    jder = 2:nvar_N1; % u
+                    mrow_target = mrow_R_net;
+                end
+                ord_der = sum(Pmat(jder,:),1);
+                ord_i = max(ord_der);
+                while ((mrow_target <= nvar_N1*size(Pmat,2)) && (ord_i>1))
+                    ord_i = ord_i - 1;
+                    keep = (ord_der <= ord_i);
+                    Pmat = Pmat(:,keep);
+                    ord_der = ord_der(keep);
+                end
+                rule = sprintf('derivative order <= %d', max(ord_der));
+            end
+            fspace_out.Pmat = Pmat;
+            fspace_out.Plen = size(Pmat,2);
+            fspace_out.ntheta = nvar_N1*fspace_out.Plen;
+            if (~isnan(bor_tot))
+                fspace_out = adlam.init_fspace_family(fspace_out); % refresh family tables for the new bor
+            end
+            info_out = struct( ...
+                'rule', rule, ...
+                'bor_total_max', bor_tot, ...
+                'Plen', fspace_out.Plen, ...
+                'ntheta', fspace_out.ntheta, ...
+                'max_total_order', max(sum(Pmat,1)), ...
+                'max_coord_order', max(Pmat(:)), ...
+                'mrow_R_net', mrow_R_net, ...
+                'mrow_G_net', mrow_G_net, ...
+                'R_net_overdetermined', (mrow_R_net > fspace_out.ntheta), ...
+                'G_net_overdetermined', (mrow_G_net > fspace_out.ntheta) ...
+            );
+        end
+        function Pmat_out = total_order_Pmat(ord_,d_)
+            %{
+                d_ x nchoosek(ord_+d_,d_) exponents of every monomial in d_ variables of net order <= ord_.
+                Stars and bars : the sorted positions b_1 < ... < b_d of d_ bars among ord_+d_ slots give
+                e_1 = b_1 - 1, e_i = b_i - b_{i-1} - 1 (the remaining ord_+d_-b_d slots are the slack).
+                Columns are graded : constant first, then by net order, x-heavy first within an order.
+            %}
+            bpos = nchoosek(1:(ord_+d_), d_);
+            E = diff([ zeros(size(bpos,1),1) , bpos ], 1, 2) - 1;
+            E = sortrows([ sum(E,2) , -E ]);
+            Pmat_out = -E(:,2:end)';
+            Pmat_out(Pmat_out==0) = 0; % clear -0
+        end
         function [Asvd_out,U_,V_] = Asvd_package(A_)
             dim_scl = max(size(A_));
             if (nargout==1)
