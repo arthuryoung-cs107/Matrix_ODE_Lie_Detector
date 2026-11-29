@@ -3,3 +3,4 @@
 *.o
 *_demo
 *.DS_Store
+!matlab_demo/
