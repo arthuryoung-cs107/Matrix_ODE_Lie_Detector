@@ -616,25 +616,34 @@ fprintf('(LDsol::model_solspace) encoded G, %dx%dx%d, in %.2f seconds.\n', ...
             for iobs = 1:nobs, JJF_tns(:,(JF_pge_svd.r(iobs)+1):end,iobs) = 0; end
             % JJF_tns = JJF_tns ./ reshape( sqrt(sum( JJF_tns.s.^2,1 )), [1 1 nobs] );
             JJF_svd = Asvd_package( reshape(JJF_tns,ndim_N1,[])' );
+            JJF_svd.JJF0_svd = Asvd_package( JJF_svd.W(1:nvar_N1,:)' );
 
-            Gn_pge_svd = A_page_svd_package(cat(1, ...
+            Gn_tns = cat(1, ...
                 reshape([d2xl_N1_mat , zeros(nobs,ntheta_GN1-Plen_GN1)]',1,ntheta_GN1,nobs), ...
                 Gtns_N1, ...
                 permute(reshape(DprN_T_ttns,ntheta_GN1,ndep*(kor-1),nobs),[2 1 3]) ...
-            ));
-            Gc_pge_svd = A_page_svd_package(cat(1, ...
+            );
+            Gn_pge_svd = A_page_svd_package(Gn_tns);
+            Gc_tns = cat(1, ...
                 Btns_t0_N1, ...
                 Btns_tdxu_N1, ...
                 reshape([d2xl_N1_mat , zeros(nobs,ntheta_GN1-Plen_GN1)]',1,ntheta_GN1,nobs), ...
                 Gtns_N1, ...
                 permute(reshape(DprN_T_ttns,ntheta_GN1,ndep*(kor-1),nobs),[2 1 3]) ...
-            ));
+            );
+            Gc_pge_svd = A_page_svd_package(Gc_tns);
             GGc_tns = Gc_pge_svd.D;
             for iobs = 1:nobs, GGc_tns(:,(Gc_pge_svd.r(iobs)+1):end,iobs) = 0; end
             GGc_tns = GGc_tns ./ reshape( sqrt(sum( Gc_pge_svd.s.^2,1 )), [1 1 nobs] );
             GGc_svd = Asvd_package( reshape(GGc_tns,ntheta_GN1,[])' );
             % compute_LamN1Th_S()
             % JF_N1
+
+            inds_O0 = logical(reshape((sum(Pmat_GN1_full,1) == 0)' .* ones(1,nvar_N1), [],1));
+            % inds_O0
+            % keyboard
+            Gc_O0_pge_svd = A_page_svd_package(Gc_tns(:,inds_O0,:));
+
 
             %% assemble net G matrix, obeying prolongation, as well as optional tvf commutativity constraints
             tic0 = tic;
@@ -1552,6 +1561,8 @@ fprintf( '(%s err) [min,med,avg,max]=[%.1e,%.1e,%.1e,%.1e]. Success: [med,max] =
             mod_out.Gn_pge_svd = Gn_pge_svd; % will contain the latter svds
             mod_out.Gc_pge_svd = Gc_pge_svd;
             mod_out.GGc_svd = GGc_svd;
+
+            mod_out.Gc_O0_pge_svd = Gc_O0_pge_svd;
 
             mod_out.flow_pckg = flow_pckg;
         end
