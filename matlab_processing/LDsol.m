@@ -807,8 +807,8 @@ fprintf('(LDsol::model_solspace) Decomposed %d G+DprN matrices in %.2f seconds: 
                 nDprN = ndep_N1-ndep; % = Q(N-1)
                 UUT_DprN1 = 0.5*[ ...
                             zeros(nvar,ndim_N1) ;
-                    [ zeros(nDprN,1+nDprN) , eye(nDprN), -eye(nDprN) , zeros(nDprN) ] ;
-                    [ zeros(nDprN,1+nDprN) , -eye(nDprN), eye(nDprN) , zeros(nDprN) ] ;
+                    [ zeros(nDprN,nvar) , eye(nDprN), -eye(nDprN) , zeros(nDprN,ndep) ] ;
+                    [ zeros(nDprN,nvar) , -eye(nDprN), eye(nDprN) , zeros(nDprN,ndep) ] ;
                             zeros(ndep,ndim_N1) ;
                 ];
                 P_DprN1 = eye(ndim_N1) - UUT_DprN1;
@@ -932,7 +932,7 @@ fprintf('(LDsol::model_solspace) Decomposed %d G+DprN matrices in %.2f seconds: 
                 P_JF_sO = eye(ndim) - U_JF_sO*U_JF_sO';
                 % DprN condition baked in, alongside infinitesimal criterion
                 JF_N1_sO = [ ...
-                    [ Jf_sO zeros(ndep_N1-ndep) -eye(ndep)] ; ...
+                    [ Jf_sO zeros(ndep,ndep_N1-ndep) -eye(ndep)] ; ...
                     [ zeros(ndep_N1-ndep,nvar) eye(ndep_N1-ndep) -eye(ndep_N1-ndep) zeros(ndep_N1-ndep,ndep) ] ...
                 ];
                 [JF_N1_sO_svd, U_JF_N1_sO] = Asvd_package(JF_N1_sO');

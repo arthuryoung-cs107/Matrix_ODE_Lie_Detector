@@ -46,6 +46,7 @@ isol_check = 10;
 iisol_check = sum(npts_per_crv(1:(icrv_check-1))) + isol_check;
 
 dat = struct('ndep',dat_true.ndep,'eor',dat_true.eor);
+    if (isfield(dat_true,'bor_max')), dat.bor_max = dat_true.bor_max; end
     %% choose an arbitrary origin for the generation of an intrinsic coordinate system
     dat.icrv_sO = 2;
         % dat.i_sO_0 = 1;

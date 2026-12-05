@@ -26,17 +26,28 @@ scrn_id = 1;
     load/generate observations
     ----------------------------
 %}
+bor_tot_max = NaN;
 % % generate a data set
 tic0 = tic;
-% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Riccati_data_2(); dat_true.bor_max = 6; % N = 1, Q = 1
+[Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Riccati_data_2(); % N = 1, Q = 1
+    dat_true.bor_max = 6;
+    dat_true.bor_total_max = 5;
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Brusselator_data(); % N = 1, Q = 2
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Van_der_Pol_data(); % N = 2, Q = 1
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_oscillator_polr_data(); % N = 2, Q = 1, easier than VanderPol
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_pendulum_polr_data(); % N = 2, Q = 1
-% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_double_oscillator_data(); dat_true.bor_max = 4; % N = 2, Q = 2, linear homogenous
+% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_double_oscillator_data(); % N = 2, Q = 2, linear homogenous
+%     dat_true.bor_max = 4;
+%     dat_true.bor_total_max = 4;
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_double_pendulum_data(); % N = 2, Q = 2, would be wild to learn anything
-% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Linden_bouyancy_data(); dat_true.bor_max = 8; % N = 2, Q = 1
-[Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Blasius_data(); dat_true.bor_max = 3; % N = 3, Q = 1, stress test
+    % dat_true.bor_max = 3;
+    % dat_true.bor_total_max = 5;
+% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Linden_bouyancy_data();
+%     dat_true.bor_max = 8; % N = 2, Q = 1
+%     dat_true.bor_total_max = 8;
+% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Blasius_data(); % N = 3, Q = 1, stress test
+%     dat_true.bor_max = 3;
+%     dat_true.bor_total_max = 3;
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Lorenz_data();  dat_true.bor_max = 3; % N = 1, Q = 3
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Gilmore_data(); dat_true.bor_max = 3; % N = 1, Q = 1
 toc1 = toc(tic0);
@@ -53,6 +64,7 @@ iisol_check = sum(npts_per_crv(1:(icrv_check-1))) + isol_check;
 
 dat = struct('ndep',dat_true.ndep,'eor',dat_true.eor);
     if (isfield(dat_true,'bor_max')), dat.bor_max = dat_true.bor_max; end
+    if (isfield(dat_true,'bor_total_max')), dat.bor_total_max = dat_true.bor_total_max; else, dat.bor_total_max = 1+dat_true.ndep*(dat_true.eor + 1); end
     %% choose an arbitrary origin for the generation of an intrinsic coordinate system
     dat.icrv_sO = 2;
         % dat.i_sO_0 = 1;
@@ -117,7 +129,7 @@ fmap = fmap0;
     ----------------------------
 %}
 opts = LDmodel.default_opts(dat);
-opts.bor_total_max = NaN; % e.g. 4 : vector field library = every monomial of net order <= 4 (takes precedence)
+% opts.bor_total_max = NaN; % e.g. 4 : vector field library = every monomial of net order <= 4 (takes precedence)
 % opts.wR = 'obs'; % e.g. weight R by observation instead of leaving rows raw
 tic0 = tic;
 mod = LDmodel.model_solspace(Sobs,dat,fmap,opts);
@@ -165,6 +177,8 @@ JF_sO_check = mod.sol_O.JF
 err_JF_sO = abs(JF_sO_check - JF_sO_tru)
 
 cond_origin_Hermite = mod.jt_O.cond_Vmat % conditioning of the (scaled) origin fit
+
+fpsc_info = mod.fspace_RN1_info
 
 % (bag of tricks : basis vector fields and canonical coordinates at the origin)
 % VN_sO_unit = mod.flow_pckg.VN_spc_unit_sO
