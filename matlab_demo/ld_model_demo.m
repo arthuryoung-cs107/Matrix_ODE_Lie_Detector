@@ -29,9 +29,9 @@ scrn_id = 1;
 bor_tot_max = NaN;
 % % generate a data set
 tic0 = tic;
-[Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Riccati_data_2(); % N = 1, Q = 1
-    dat_true.bor_max = 6;
-    dat_true.bor_total_max = 5;
+% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Riccati_data_2(); % N = 1, Q = 1
+%     dat_true.bor_max = 6;
+%     dat_true.bor_total_max = 5;
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Brusselator_data(); % N = 1, Q = 2
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Van_der_Pol_data(); % N = 2, Q = 1
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_oscillator_polr_data(); % N = 2, Q = 1, easier than VanderPol
@@ -45,9 +45,9 @@ tic0 = tic;
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Linden_bouyancy_data();
 %     dat_true.bor_max = 8; % N = 2, Q = 1
 %     dat_true.bor_total_max = 8;
-% [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Blasius_data(); % N = 3, Q = 1, stress test
-%     dat_true.bor_max = 3;
-%     dat_true.bor_total_max = 3;
+[Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Blasius_data(); % N = 3, Q = 1, stress test
+    dat_true.bor_max = 3;
+    dat_true.bor_total_max = 3;
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Lorenz_data();  dat_true.bor_max = 3; % N = 1, Q = 3
 % [Sobs,dat_true,JF_obs,dNp1xu_obs] = ldaux.generate_Gilmore_data(); dat_true.bor_max = 3; % N = 1, Q = 1
 toc1 = toc(tic0);
