@@ -30,7 +30,11 @@ classdef LDmodel
           numerically rank deficient (previously silent truncation).
         - opts.bor_total_max (default NaN) : when set, the vector field library fspace_RN1
           is every monomial of net order <= bor_total_max in the N1 base coordinates
-          (LDmodel.build_fspace_RN1), in place of the derivative order pare.
+          (LDmodel.build_fspace_RN1), in place of the derivative order pare. With
+          opts.bor_total_pare (default true) the library is then pared to a prefix of
+          that set until G_net (R when N = 1) is overdetermined. adlam is always given
+          the full requested Pmat; the observations are prolonged once and the arrays
+          restricted to the prefix afterwards.
 %}
     methods (Static)
 
@@ -38,6 +42,7 @@ classdef LDmodel
             opts_out = struct( ...
                 'bor_max', 6, ...           % maximum polynomial order per coordinate
                 'bor_total_max', NaN, ...   % if not NaN : vector field library = all monomials of net order <= value
+                'bor_total_pare', true, ... % pare the total order library until G_net (R when N = 1) is overdetermined
                 'wR', 'none', ...           % weighting of R (ratio condition) rows : 'none' | 'row' | 'obs'
                 'wDprN', 'none', ...        % weighting of DprN rows stacked under R
                 'wG', 'row', ...            % weighting of [G ; DprN] rows
@@ -165,28 +170,31 @@ classdef LDmodel
                 vprint('(LDmodel::model_solspace) warning: G_net underdetermined (mrow=%d, ntheta=%d), get more points \n', ...
                     fspace_RN1_info.mrow_G_net, fspace_RN1.ntheta );
             end
-            Plen_RN1 = fspace_RN1.Plen;
+            if (fspace_RN1_info.pared)
+                vprint('(LDmodel::model_solspace) pared RN1 library to fit %d %s rows : %s, %d of %d monomials (C_RN1 %d -> %d) \n', ...
+                    fspace_RN1_info.mrow_target, fspace_RN1_info.target, fspace_RN1_info.rule, ...
+                    fspace_RN1_info.Plen, fspace_RN1_info.Plen_full, fspace_RN1_info.ntheta_full, fspace_RN1_info.ntheta);
+            end
+            Plen_RN1_full = fspace_RN1.Plen_full; % prolonged library (fspace_RN1.Pmat)
+            Plen_RN1 = fspace_RN1.Plen; % kept prefix
             ntheta_RN1 = fspace_RN1.ntheta;
-            inds_P_RN1 = 1:Plen_RN1;
+            inds_P_RN1 = fspace_RN1.inds;
 
             % lambda -> block diagonal Lambda rows, nvar_ x (Plen*nvar_)
             immerse_l_Lamspc = @(l_,nvar_) kron(eye(nvar_), reshape(l_,1,[]));
 
             %% ---------------------------------------------------------------
-            %   prolongation of the observations
+            %   prolongation of the observations : once, over the full RN1 library
             %  ---------------------------------------------------------------
             tic0 = tic;
             lvs_N1 = zeros(Plen_N1,nobs);
             Jltns_N1 = zeros(nvar_N1,Plen_N1,nobs);
-            lvs_RN1 = zeros(Plen_RN1,nobs);
-            Jltns_RN1 = zeros(nvar_N1,Plen_RN1,nobs);
-            dxl_RN1 = zeros(Plen_RN1,nobs);
-            lNx_RN1 = zeros(ndep_N1,Plen_RN1,nobs);
-            Jdxl_N1_tns = zeros(ndim_N1,Plen_RN1,nobs);
-            Jl1x_N1_ttns = zeros(ndep_N1,Plen_RN1,ndim_N1,nobs);
-            LamN_tns_RN1 = zeros(ndim_N1,ntheta_RN1,nobs); % prolonged vfield encoding, acts on theta
-            Rtns_N1 = zeros(ndep_N1,ntheta_RN1,nobs); % ratio conditions, v_U - dU v_x = 0
-            DprN_tns = zeros(ndep*(kor-1),ntheta_RN1,nobs); % prolongation consistency of recast variables
+            lvs_RN1 = zeros(Plen_RN1_full,nobs);
+            Jltns_RN1 = zeros(nvar_N1,Plen_RN1_full,nobs);
+            dxl_RN1 = zeros(Plen_RN1_full,nobs);
+            lNx_RN1 = zeros(ndep_N1,Plen_RN1_full,nobs);
+            Jdxl_N1_tns = zeros(ndim_N1,Plen_RN1_full,nobs);
+            Jl1x_N1_ttns = zeros(ndep_N1,Plen_RN1_full,ndim_N1,nobs);
             Hmat_N1 = zeros(nobs,Plen_N1); % tvf derivative of the N1 function library
             for iobs = 1:nobs
                 lN1_i = adlam( fspace_N1, xumat_N1(:,iobs) );
@@ -195,18 +203,32 @@ classdef LDmodel
                 Hmat_N1(iobs,:) = [ 1.0 , dxumat(:,iobs)' ]*lN1_i.Jl;
 
                 lR_i = adlam( fspace_RN1, xumat_N1(:,iobs), dxumat(:,iobs) );
-                lv_i = lR_i.lrow_vals;
-                dxl_i = lR_i.dkxl(1,:);
-                lvs_RN1(:,iobs) = lv_i(:);
+                lvs_RN1(:,iobs) = lR_i.lrow_vals(:);
                 Jltns_RN1(:,:,iobs) = lR_i.Jl;
-                dxl_RN1(:,iobs) = dxl_i(:);
+                dxl_RN1(:,iobs) = lR_i.dkxl(1,:)';
                 lNx_RN1(:,:,iobs) = lR_i.lkx(:,:,1);
                 Jdxl_N1_tns(:,:,iobs) = lR_i.Jdkxl(:,:,1);
-                Jl1x_N1_ttns(:,:,:,iobs) = reshape(lR_i.Jlkx(:,:,1,:),[ndep_N1 Plen_RN1 ndim_N1]);
+                Jl1x_N1_ttns(:,:,:,iobs) = reshape(lR_i.Jlkx(:,:,1,:),[ndep_N1 Plen_RN1_full ndim_N1]);
+            end
 
+            %% restrict the prolonged library to the kept prefix
+            if (Plen_RN1 < Plen_RN1_full)
+                lvs_RN1 = lvs_RN1(inds_P_RN1,:);
+                Jltns_RN1 = Jltns_RN1(:,inds_P_RN1,:);
+                dxl_RN1 = dxl_RN1(inds_P_RN1,:);
+                lNx_RN1 = lNx_RN1(:,inds_P_RN1,:);
+                Jdxl_N1_tns = Jdxl_N1_tns(:,inds_P_RN1,:);
+                Jl1x_N1_ttns = Jl1x_N1_ttns(:,inds_P_RN1,:,:);
+            end
+
+            %% encode prolonged vector fields, ratio and prolongation consistency conditions
+            LamN_tns_RN1 = zeros(ndim_N1,ntheta_RN1,nobs); % prolonged vfield encoding, acts on theta
+            Rtns_N1 = zeros(ndep_N1,ntheta_RN1,nobs); % ratio conditions, v_U - dU v_x = 0
+            DprN_tns = zeros(ndep*(kor-1),ntheta_RN1,nobs); % prolongation consistency of recast variables
+            for iobs = 1:nobs
                 Lam_i = [ ...
-                    immerse_l_Lamspc(lv_i,nvar_N1) ; ...
-                    [ -lR_i.lkx(:,:,1) , immerse_l_Lamspc(dxl_i,ndep_N1) ] ...
+                    immerse_l_Lamspc(lvs_RN1(:,iobs),nvar_N1) ; ...
+                    [ -lNx_RN1(:,:,iobs) , immerse_l_Lamspc(dxl_RN1(:,iobs),ndep_N1) ] ...
                 ];
                 LamN_tns_RN1(:,:,iobs) = Lam_i;
                 Rtns_N1(:,:,iobs) = Lam_i(2:nvar_N1,:) - dxumat(:,iobs)*Lam_i(1,:);
@@ -841,14 +863,17 @@ classdef LDmodel
             nvar_ = length(s0_(:));
             Plen_b = size(fspc_.Pmat(:,iP_),2);
 
-            lam_out = adlam( fspc_, s0_ );
+            lam_out = adlam( fspc_, s0_ ); % full library of fspc_.Pmat, restricted to iP_ below
             vth_out = LDmodel.comp_LDTVF(WR_, reshape(lam_out.lrow_vals(iP_),[],1));
             [vTh_x,vTh_u] = deal( vth_out(1:Plen_b) , reshape(vth_out((Plen_b+1):end),Plen_b,[]) );
             f_s0_out = vTh_u' * (lam_out.lrow_vals(iP_))';
 
             lam_out = lam_out.prolong_jet_space( reshape(f_s0_out,[],1) );
             dxf_s0_out = vTh_u'*lam_out.dkxl(1,iP_)' - lam_out.lkx(:,iP_,1)*vTh_x;
-            JtuN_s0_out = lam_out.J_tau_uN(vth_out);
+            % J_tau_uN acts on the full library : embed the kept parameters, zeros elsewhere
+            vth_full = zeros(size(fspc_.Pmat,2), nvar_);
+            vth_full(iP_,:) = reshape(vth_out, Plen_b, nvar_);
+            JtuN_s0_out = lam_out.J_tau_uN(vth_full(:));
             Jtu_s0_out = JtuN_s0_out(:,1:nvar_,1);
 
             sol = struct( ...
@@ -876,34 +901,81 @@ classdef LDmodel
                     default : start from the N1 library and pare the net order of the derivative
                         coordinates (u', ..., u^(N-1); u when N = 1) until G_net (N > 1) or
                         R (N = 1) is overdetermined (LDsol.model_solspace behaviour).
-                    opts_.bor_total_max not NaN : takes precedence. The library is every monomial
-                        in the N1 base coordinates of net (total) order <= bor_total_max, built
-                        directly rather than pared from the tensor product set.
-                info_out : rule used, row counts and determinacy of R_net and G_net
+                    opts_.bor_total_max not NaN : takes precedence. Pmat is every monomial in the
+                        N1 base coordinates of net (total) order <= bor_total_max, ordered by
+                            1. net order,
+                            2. number of derivative factors (u', ..., u^(N-1)),
+                            3. weighted derivative order (sum of k over the u^(k) factors),
+                            4. graded order of total_order_Pmat (x-heavy first),
+                        so that every pared library is a prefix of Pmat. With opts_.bor_total_pare
+                        (default true) the prefix is the longest one with fewer parameters than
+                        G_net rows (R rows when N = 1) : every complete net order that fits, then the
+                        fewest-derivative part of the next order. A prefix of this ordering is closed
+                        under taking divisors, so its span does not depend on the coordinate map.
+                fspace_out.Pmat is the full library handed to adlam; fspace_out.inds (= 1:Plen) is
+                the kept prefix, and Plen / ntheta count the kept library only.
+                info_out : rule, requested and used orders, sizes, row counts, determinacy
             %}
             nvar = ndep_ + 1;
             nvar_N1 = 1 + ndep_*kor_;
             mrow_R_net = nobs_*ndep_*(2*kor_-1); % R : ndep*kor rows, DprN : ndep*(kor-1) rows per observation
             mrow_G_net = nobs_*ndep_*kor_; % G : ndep rows, DprN : ndep*(kor-1) rows per observation
+            if (kor_>1)
+                [mrow_target,target_name] = deal(mrow_G_net,'G_net'); % R and G share the Lambda space
+            else
+                [mrow_target,target_name] = deal(mrow_R_net,'R');
+            end
             bor_tot = NaN;
             if (isfield(opts_,'bor_total_max') && ~isempty(opts_.bor_total_max)), bor_tot = opts_.bor_total_max; end
+            pare_tot = true;
+            if (isfield(opts_,'bor_total_pare') && ~isempty(opts_.bor_total_pare)), pare_tot = logical(opts_.bor_total_pare); end
 
+            [ord_complete,ord_partial,n_partial,n_shell] = deal(NaN,NaN,0,0);
+            order_key = '';
             fspace_out = fspace_N1_;
             if (~isnan(bor_tot))
                 if ((bor_tot < 1) || (bor_tot ~= round(bor_tot)))
                     error('LDmodel:build_fspace_RN1','bor_total_max must be NaN or a positive integer (got %g)',bor_tot);
                 end
                 Pmat = LDmodel.total_order_Pmat(bor_tot,nvar_N1);
+                kder = [ 0 ; kron((0:(kor_-1))', ones(ndep_,1)) ]; % derivative order of each N1 base coordinate
+                ord_net = sum(Pmat,1);
+                n_der = sum(Pmat(kder>0,:),1);
+                w_der = kder' * Pmat;
+                [~,isrt] = sortrows([ ord_net(:) , n_der(:) , w_der(:) , (1:size(Pmat,2))' ]);
+                Pmat = Pmat(:,isrt);
+                ord_net = ord_net(isrt);
+                order_key = 'net order, number of derivative factors, weighted derivative order, graded';
+                Plen_full = size(Pmat,2);
+                if (pare_tot)
+                    Plen_keep = min(Plen_full, max(1, floor((mrow_target-1)/nvar_N1))); % nvar_N1*Plen < mrow_target
+                else
+                    Plen_keep = Plen_full;
+                end
                 fspace_out.bor = bor_tot; % largest single exponent, sets the univariate polynomial tables
-                rule = sprintf('total order <= %d', bor_tot);
+                ord_last = ord_net(Plen_keep);
+                n_last = sum(ord_net(1:Plen_keep) == ord_last);
+                if (n_last == sum(ord_net == ord_last))
+                    ord_complete = ord_last;
+                else
+                    [ord_complete,ord_partial] = deal(ord_last-1,ord_last);
+                    [n_partial,n_shell] = deal(n_last,sum(ord_net == ord_last));
+                end
+                pared = (Plen_keep < Plen_full);
+                if (~pared)
+                    rule = sprintf('total order <= %d', bor_tot);
+                elseif (isnan(ord_partial))
+                    rule = sprintf('total order <= %d (pared from %d)', ord_complete, bor_tot);
+                else
+                    rule = sprintf('total order <= %d + %d/%d of order %d (pared from %d)', ...
+                        ord_complete, n_partial, n_shell, ord_partial, bor_tot);
+                end
             else
                 Pmat = fspace_N1_.Pmat;
                 if (kor_>1)
                     jder = (nvar+1):nvar_N1; % u', ..., u^(N-1)
-                    mrow_target = mrow_G_net; % R and G share the Lambda space
                 else
                     jder = 2:nvar_N1; % u
-                    mrow_target = mrow_R_net;
                 end
                 ord_der = sum(Pmat(jder,:),1);
                 ord_i = max(ord_der);
@@ -914,24 +986,42 @@ classdef LDmodel
                     ord_der = ord_der(keep);
                 end
                 rule = sprintf('derivative order <= %d', max(ord_der));
+                Plen_full = size(Pmat,2);
+                Plen_keep = Plen_full;
+                pared = false;
             end
-            fspace_out.Pmat = Pmat;
-            fspace_out.Plen = size(Pmat,2);
-            fspace_out.ntheta = nvar_N1*fspace_out.Plen;
+            fspace_out.Pmat = Pmat; % full library : this is what adlam prolongs
+            fspace_out.Plen_full = Plen_full;
+            fspace_out.inds = 1:Plen_keep; % kept prefix
+            fspace_out.Plen = Plen_keep;
+            fspace_out.ntheta = nvar_N1*Plen_keep;
             if (~isnan(bor_tot))
                 fspace_out = adlam.init_fspace_family(fspace_out); % refresh family tables for the new bor
             end
+            Pkeep = Pmat(:,1:Plen_keep);
             info_out = struct( ...
                 'rule', rule, ...
-                'bor_total_max', bor_tot, ...
-                'Plen', fspace_out.Plen, ...
-                'ntheta', fspace_out.ntheta, ...
-                'max_total_order', max(sum(Pmat,1)), ...
-                'max_coord_order', max(Pmat(:)), ...
+                'bor_total_max', bor_tot, ... % requested net order (NaN : derivative order rule)
+                'bor_total_pare', pare_tot, ...
+                'pared', pared, ... % kept library is a strict prefix of the prolonged Pmat
+                'order_complete', ord_complete, ... % every monomial of net order <= this is kept
+                'order_partial', ord_partial, ... % net order of the partially kept shell (NaN if none)
+                'n_partial', n_partial, ... % monomials kept from that shell
+                'n_partial_shell', n_shell, ... % size of that shell
+                'order_key', order_key, ...
+                'Plen_full', Plen_full, ...
+                'ntheta_full', nvar_N1*Plen_full, ...
+                'Plen', Plen_keep, ...
+                'ntheta', nvar_N1*Plen_keep, ...
+                'inds', 1:Plen_keep, ...
+                'max_total_order', max(sum(Pkeep,1)), ...
+                'max_coord_order', max(Pkeep(:)), ...
+                'target', target_name, ... % rows the pare is measured against
+                'mrow_target', mrow_target, ...
                 'mrow_R_net', mrow_R_net, ...
                 'mrow_G_net', mrow_G_net, ...
-                'R_net_overdetermined', (mrow_R_net > fspace_out.ntheta), ...
-                'G_net_overdetermined', (mrow_G_net > fspace_out.ntheta) ...
+                'R_net_overdetermined', (mrow_R_net > nvar_N1*Plen_keep), ...
+                'G_net_overdetermined', (mrow_G_net > nvar_N1*Plen_keep) ...
             );
         end
         function Pmat_out = total_order_Pmat(ord_,d_)

@@ -477,10 +477,11 @@ classdef ld_plots
                 Sg(j,:) = Fint(zg(:,1),zg(:,2))';
             end
             P = mod_.fspace_RN1.Plen;
+            iP = mod_.inds_P_RN1; % kept prefix of the prolonged library
             Lg = zeros(P,ng*ng);
             for ig = 1:(ng*ng)
                 lg = adlam(mod_.fspace_RN1, Sg(:,ig));
-                Lg(:,ig) = lg.lrow_vals(:);
+                Lg(:,ig) = reshape(lg.lrow_vals(iP),[],1);
             end
             thg = LDmodel.comp_LDTVF(mod_.RGsvd_N1_net.W, Lg);
             iblk = (ndep_N1-ndep+q)*P + (1:P); % parameters of the u^(N-1)_q component, whose tvf image is u^(N)_q
@@ -615,7 +616,7 @@ classdef ld_plots
             nspi = RG.s(end)./RG.s(:);
             P = mod_.fspace_RN1.Plen;
             Wx = RG.W(1:P,:);
-            gam_O = reshape(mod_.lamRN1_sO.lrow_vals(1:P),1,[]) * Wx; % 1 x C
+            gam_O = reshape(mod_.lamRN1_sO.lrow_vals(mod_.inds_P_RN1),1,[]) * Wx; % 1 x C
             w_O = gam_O.^2/sum(gam_O.^2);
             Wx_R = mod_.Rsvd_N1_net.W(1:P,:);
             gam_S = mod_.lvs_RN1' * Wx_R; % nobs x C
